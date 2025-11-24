@@ -1,7 +1,7 @@
 PLUGIN_DEF_DIR = $(BASEDIR)include
 
 OS_TYPE := $(shell uname -s)
-CC = clang++
+CC = g++
 CPP = $(CC) -E
 AR = ar
 
@@ -12,4 +12,3 @@ CFLAGS += -O2
 else
 CFLAGS += -g
 endif
-

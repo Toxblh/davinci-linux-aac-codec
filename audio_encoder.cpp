@@ -177,6 +177,7 @@ StatusCode AudioEncoder::DoInit(HostPropertyCollectionRef* p_pProps)
     m_ffmpegCtx->codecCtx = avcodec_alloc_context3(codec);
     if (!m_ffmpegCtx->codecCtx) {
         g_Log(logLevelError, "Could not allocate AVCodecContext");
+        m_ffmpegCtx.reset();
         return errFail;
     }
     m_ffmpegCtx->codecCtx->bit_rate = bitRate;
@@ -186,20 +187,44 @@ StatusCode AudioEncoder::DoInit(HostPropertyCollectionRef* p_pProps)
     m_ffmpegCtx->codecCtx->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
     if (avcodec_open2(m_ffmpegCtx->codecCtx, codec, nullptr) < 0) {
         g_Log(logLevelError, "Could not open AAC encoder");
+        avcodec_free_context(&m_ffmpegCtx->codecCtx);
+        m_ffmpegCtx.reset();
         return errFail;
     }
     m_ffmpegCtx->frame = av_frame_alloc();
+    if (!m_ffmpegCtx->frame) {
+        g_Log(logLevelError, "Could not allocate AVFrame");
+        avcodec_free_context(&m_ffmpegCtx->codecCtx);
+        m_ffmpegCtx.reset();
+        return errFail;
+    }
     m_ffmpegCtx->frame->nb_samples = m_ffmpegCtx->codecCtx->frame_size;
     m_ffmpegCtx->frame->format = m_ffmpegCtx->codecCtx->sample_fmt;
-    av_channel_layout_copy(&m_ffmpegCtx->frame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout);
-    av_frame_get_buffer(m_ffmpegCtx->frame, 0);
+    if (av_channel_layout_copy(&m_ffmpegCtx->frame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout) < 0) {
+        g_Log(logLevelError, "Could not copy channel layout");
+        av_frame_free(&m_ffmpegCtx->frame);
+        avcodec_free_context(&m_ffmpegCtx->codecCtx);
+        m_ffmpegCtx.reset();
+        return errFail;
+    }
+    if (av_frame_get_buffer(m_ffmpegCtx->frame, 0) < 0) {
+        g_Log(logLevelError, "Could not allocate frame buffer");
+        av_frame_free(&m_ffmpegCtx->frame);
+        avcodec_free_context(&m_ffmpegCtx->codecCtx);
+        m_ffmpegCtx.reset();
+        return errFail;
+    }
     m_ffmpegCtx->pkt = av_packet_alloc();
+    if (!m_ffmpegCtx->pkt) {
+        g_Log(logLevelError, "Could not allocate AVPacket");
+        av_frame_free(&m_ffmpegCtx->frame);
+        avcodec_free_context(&m_ffmpegCtx->codecCtx);
+        m_ffmpegCtx.reset();
+        return errFail;
+    }
     m_ffmpegCtx->frame_size = m_ffmpegCtx->codecCtx->frame_size;
     m_ffmpegCtx->pts = 0;
     g_Log(logLevelWarn, "AAC Audio Plugin :: Init Bit Depth: %d, isFloat: %d, Sampling Rate: %d, Num Channels: %d, Track Index: %d", m_outputBitDepth, isFloat, samplingRate, numChannels, trackIdx);
-    // Сохраняем желаемый выходной битдпет для использования в DoProcess
-    m_ffmpegCtx->frame_size = m_ffmpegCtx->codecCtx->frame_size;
-    m_ffmpegCtx->pts = 0;
     m_outputBitDepth_ = m_outputBitDepth;
 
     // --- RINGBUFFER INIT ---
@@ -266,7 +291,18 @@ StatusCode AudioEncoder::DoOpen(HostBufferRef* p_pBuff)
 
 StatusCode AudioEncoder::DoProcess(HostBufferRef* p_pBuff)
 {
-    if (!m_ffmpegCtx || !m_ffmpegCtx->codecCtx) return errFail;
+    if (!m_ffmpegCtx || !m_ffmpegCtx->codecCtx) {
+        g_Log(logLevelError, "AAC Audio Plugin :: DoProcess called before initialization");
+        return errFail;
+    }
+    if (m_channels == 0 || m_frameSize == 0) {
+        g_Log(logLevelError, "AAC Audio Plugin :: Invalid channel or frame size configuration");
+        return errFail;
+    }
+    if (m_pcmRingBuffer.size() != m_channels) {
+        g_Log(logLevelError, "AAC Audio Plugin :: Ring buffer not properly initialized");
+        return errFail;
+    }
     uint32_t inputBitDepth = 0;
     if (p_pBuff && !p_pBuff->GetUINT32(pIOPropBitDepth, inputBitDepth)) {
         inputBitDepth = m_outputBitDepth_;
@@ -315,10 +351,22 @@ StatusCode AudioEncoder::DoProcess(HostBufferRef* p_pBuff)
             AddPCMToRingBuffer(chunkPtrs.data(), chunk);
             if (IsRingBufferFull()) {
                 AVFrame* tempFrame = av_frame_alloc();
+                if (!tempFrame) {
+                    g_Log(logLevelError, "AAC Audio Plugin :: Failed to allocate frame");
+                    return errFail;
+                }
                 tempFrame->format = m_ffmpegCtx->codecCtx->sample_fmt;
                 tempFrame->nb_samples = frame_size;
-                av_channel_layout_copy(&tempFrame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout);
-                av_frame_get_buffer(tempFrame, 0);
+                if (av_channel_layout_copy(&tempFrame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout) < 0) {
+                    av_frame_free(&tempFrame);
+                    g_Log(logLevelError, "AAC Audio Plugin :: Failed to copy channel layout");
+                    return errFail;
+                }
+                if (av_frame_get_buffer(tempFrame, 0) < 0) {
+                    av_frame_free(&tempFrame);
+                    g_Log(logLevelError, "AAC Audio Plugin :: Failed to get frame buffer");
+                    return errFail;
+                }
                 float** dst = (float**)tempFrame->extended_data;
                 GetFrameFromRingBuffer(dst, frame_size);
                 tempFrame->pts = m_ffmpegCtx->pts;
@@ -365,10 +413,22 @@ StatusCode AudioEncoder::DoProcess(HostBufferRef* p_pBuff)
         if (m_ringBufferFill > 0) {
             PadAndFlushRingBuffer();
             AVFrame* tempFrame = av_frame_alloc();
+            if (!tempFrame) {
+                g_Log(logLevelError, "AAC Audio Plugin :: Failed to allocate frame");
+                return errFail;
+            }
             tempFrame->format = m_ffmpegCtx->codecCtx->sample_fmt;
             tempFrame->nb_samples = frame_size;
-            av_channel_layout_copy(&tempFrame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout);
-            av_frame_get_buffer(tempFrame, 0);
+            if (av_channel_layout_copy(&tempFrame->ch_layout, &m_ffmpegCtx->codecCtx->ch_layout) < 0) {
+                av_frame_free(&tempFrame);
+                g_Log(logLevelError, "AAC Audio Plugin :: Failed to copy channel layout");
+                return errFail;
+            }
+            if (av_frame_get_buffer(tempFrame, 0) < 0) {
+                av_frame_free(&tempFrame);
+                g_Log(logLevelError, "AAC Audio Plugin :: Failed to get frame buffer");
+                return errFail;
+            }
             float** dst = (float**)tempFrame->extended_data;
             GetFrameFromRingBuffer(dst, frame_size);
             tempFrame->pts = m_ffmpegCtx->pts;
@@ -447,12 +507,16 @@ StatusCode AudioEncoder::DoProcess(HostBufferRef* p_pBuff)
 
 // --- RINGBUFFER HELPERS ---
 void AudioEncoder::AddPCMToRingBuffer(const float** planarPCM, size_t samples) {
+    if (!planarPCM) return;
     for (size_t i = 0; i < samples; ++i) {
-        for (size_t ch = 0; ch < m_channels; ++ch) {
-            if (m_ringBufferFill < m_frameSize)
-                m_pcmRingBuffer[ch][m_ringBufferFill] = planarPCM[ch][i];
+        if (m_ringBufferFill < m_frameSize) {
+            for (size_t ch = 0; ch < m_channels; ++ch) {
+                if (ch < m_pcmRingBuffer.size()) {
+                    m_pcmRingBuffer[ch][m_ringBufferFill] = planarPCM[ch][i];
+                }
+            }
+            m_ringBufferFill++;
         }
-        m_ringBufferFill++;
     }
 }
 
@@ -461,8 +525,11 @@ bool AudioEncoder::IsRingBufferFull() const {
 }
 
 void AudioEncoder::GetFrameFromRingBuffer(float** out, size_t samples) {
+    if (!out) return;
     for (size_t ch = 0; ch < m_channels; ++ch) {
-        memcpy(out[ch], m_pcmRingBuffer[ch].data(), samples * sizeof(float));
+        if (ch < m_pcmRingBuffer.size() && out[ch] && samples <= m_pcmRingBuffer[ch].size()) {
+            memcpy(out[ch], m_pcmRingBuffer[ch].data(), samples * sizeof(float));
+        }
     }
 }
 

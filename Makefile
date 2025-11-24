@@ -22,7 +22,7 @@ HEADERS = plugin.h audio_encoder.h
 SRCS = plugin.cpp audio_encoder.cpp wrapper/host_api.cpp
 OBJS = $(SRCS:%.cpp=$(OBJDIR)/%.o)
 
-CFLAGS += -I$(BASEDIR)/wrapper -I/usr/include/c++/14 -stdlib=libstdc++ -I/usr/include/c++/x86_64-redhat-linux/14
+CFLAGS += -I$(BASEDIR)/wrapper
 
 all: prereq make-subdirs $(HEADERS) $(SRCS) $(OBJS) $(TARGET)
 
@@ -56,4 +56,3 @@ clean-subdirs:
 	echo "Making clean in $$subdir"; \
 	(cd $$subdir; make clean; cd ..) \
 	done
-
