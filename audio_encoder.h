@@ -32,6 +32,26 @@ private:
     std::unique_ptr<AudioEncoderFFmpegContext> m_ffmpegCtx;
     uint32_t m_outputBitDepth_ = 16; // Желаемый bitDepth (выбранный пользователем)
 
+    // Encoder parameters cached from DoInit/DoOpen. The encoder is created lazily
+    // in DoOpen() once both the media format (DoInit) and the user settings
+    // (DoOpen) are known, so the chosen bit rate is actually applied.
+    uint32_t m_samplingRate = 0;
+    uint32_t m_numChannels = 0;
+    int m_bitRate = 128000;
+
+    // AAC AudioSpecificConfig (codec extradata), handed to the container as the
+    // magic cookie so the MP4/MOV gets a proper esds box (mp4a.40.2 / AAC-LC).
+    std::vector<uint8_t> m_magicCookie;
+
+    StatusCode InitEncoder();
+
+    // Encode helpers. EncodeRingBufferFrame() pushes one full frame from the
+    // ring buffer into the encoder; DrainEncoder() forwards every packet the
+    // encoder produces to the host; EmitPacket() forwards the current packet.
+    StatusCode EncodeRingBufferFrame();
+    StatusCode DrainEncoder();
+    void EmitPacket();
+
     // Ringbuffer для PCM (float planar)
     std::vector<std::vector<float>> m_pcmRingBuffer; // [channel][sample]
     size_t m_ringBufferFill = 0;

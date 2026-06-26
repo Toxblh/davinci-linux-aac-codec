@@ -22,7 +22,12 @@ HEADERS = plugin.h audio_encoder.h
 SRCS = plugin.cpp audio_encoder.cpp wrapper/host_api.cpp
 OBJS = $(SRCS:%.cpp=$(OBJDIR)/%.o)
 
-CFLAGS += -I$(BASEDIR)/wrapper -I/usr/include/c++/14 -stdlib=libstdc++ -I/usr/include/c++/x86_64-redhat-linux/14
+# FFmpeg headers live in different places per distro (e.g. /usr/include on
+# Debian/Ubuntu, /usr/include/ffmpeg on Fedora). Ask pkg-config so the build
+# works everywhere.
+FFMPEG_CFLAGS := $(shell pkg-config --cflags libavcodec libavutil 2>/dev/null)
+
+CFLAGS += -I$(BASEDIR)/wrapper $(FFMPEG_CFLAGS) -I/usr/include/c++/14 -stdlib=libstdc++ -I/usr/include/c++/x86_64-redhat-linux/14
 
 all: prereq make-subdirs $(HEADERS) $(SRCS) $(OBJS) $(TARGET)
 

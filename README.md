@@ -44,6 +44,21 @@ sudo apt update
 sudo apt install build-essential pkg-config libavcodec-dev libavutil-dev
 ```
 
+### Install dependencies (Fedora / RHEL)
+The Makefile builds with `clang++` against `libstdc++`, and pulls the FFmpeg
+headers via `pkg-config` (on Fedora they live in `/usr/include/ffmpeg`).
+
+```
+sudo dnf install clang make pkgconf-pkg-config libstdc++-devel ffmpeg-devel
+```
+
+Notes:
+- `ffmpeg-devel` comes from [RPM Fusion](https://rpmfusion.org/). If you don't
+  want RPM Fusion, Fedora's own packages `libavcodec-free-devel
+  libavutil-free-devel` also work (AAC-LC is included in the free build).
+- On RHEL / Rocky / AlmaLinux, enable **EPEL + RPM Fusion** first, then install
+  the same packages.
+
 ## Build
 
 To build the plugin and package it for DaVinci Resolve:
