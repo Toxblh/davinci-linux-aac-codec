@@ -1,15 +1,29 @@
+# Shared build definitions for the DaVinci Resolve AAC encoder plugin.
+
 PLUGIN_DEF_DIR = $(BASEDIR)include
 
 OS_TYPE := $(shell uname -s)
-CC = clang++
-CPP = $(CC) -E
-AR = ar
 
-CFLAGS = -fPIC  -std=c++11 -Wall -I$(PLUGIN_DEF_DIR)
+# The Blackmagic SDK samples use clang++, g++ works just as well and picks the
+# right standard library by default. Override with e.g. `make CXX=clang++`.
+# (clang++ additionally needs EXTRA_CXXFLAGS=-stdlib=libstdc++ on some distros,
+# Resolve itself is built against libstdc++.)
 
-ifndef DBG
-CFLAGS += -O2
-else
-CFLAGS += -g
+# FFmpeg: resolved through pkg-config so that the plugin always builds against
+# the FFmpeg the machine actually has installed.
+FFMPEG_PKGS   := libavcodec libavutil
+FFMPEG_CFLAGS := $(shell pkg-config --cflags $(FFMPEG_PKGS) 2>/dev/null)
+FFMPEG_LIBS   := $(shell pkg-config --libs $(FFMPEG_PKGS) 2>/dev/null)
+ifeq ($(strip $(FFMPEG_LIBS)),)
+  FFMPEG_LIBS := -lavcodec -lavutil
 endif
 
+CXXFLAGS = -fPIC -std=c++11 -Wall -I$(PLUGIN_DEF_DIR) -I$(BASEDIR)wrapper $(FFMPEG_CFLAGS)
+
+ifndef DBG
+  CXXFLAGS += -O2
+else
+  CXXFLAGS += -g -O0
+endif
+
+CXXFLAGS += $(EXTRA_CXXFLAGS)

@@ -1,25 +1,21 @@
 #!/bin/bash
 set -e
 
-# Build the plugin and package it into the correct bundle structure
-PLUGIN_NAME="aac_encoder_plugin.dvcp"
-BUNDLE_DIR="aac_encoder_plugin.dvcp.bundle/Contents/Linux-x86-64"
+# Build the plugin and package it into the bundle layout Resolve expects.
+make clean
+make -j"$(nproc)"
+make bundle
 
-# Clean previous build
-rm -rf aac_encoder_plugin.dvcp.bundle
-mkdir -p "$BUNDLE_DIR"
+BUNDLE="aac_encoder_plugin.dvcp.bundle/Contents/Linux-x86-64/aac_encoder_plugin.dvcp"
 
-# Build (assumes Makefile produces $PLUGIN_NAME in current dir or bin/)
-make clean && make
+echo
+echo "Linked against:"
+ldd "$BUNDLE" | grep -E "libav(codec|util)" || true
 
-# Copy the built plugin to the bundle
-if [ -f "bin/$PLUGIN_NAME" ]; then
-  cp "bin/$PLUGIN_NAME" "$BUNDLE_DIR/"
-elif [ -f "$PLUGIN_NAME" ]; then
-  cp "$PLUGIN_NAME" "$BUNDLE_DIR/"
-else
-  echo "Error: $PLUGIN_NAME not found after build."
+if ldd "$BUNDLE" | grep -qE "libavcodec\.so\.60|libavutil\.so\.58"; then
+  echo
+  echo "WARNING: this build uses the same FFmpeg SONAMEs that DaVinci Resolve"
+  echo "         bundles in /opt/resolve/libs. Resolve's copy has no AAC encoder"
+  echo "         and will win at load time, so exports would come out silent."
   exit 1
 fi
-
-echo "Bundle created at $BUNDLE_DIR/$PLUGIN_NAME"

@@ -9,22 +9,25 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Debian trixie ships FFmpeg 7.x (libavcodec.so.61 / libavutil.so.59).
+    # Do NOT build against FFmpeg 6.x: Resolve bundles its own stripped
+    # libavcodec.so.60 / libavutil.so.58 without an AAC encoder, and those win
+    # the runtime symbol lookup - the plugin then exports silent audio.
+    container: debian:trixie
     steps:
-      - uses: actions/checkout@v3
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libavcodec-dev libavutil-dev libc++-dev libc++abi-dev
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates git \
+            libavcodec-dev libavutil-dev ffmpeg
+      - uses: actions/checkout@v4
       - name: Build plugin
-        run: |
-          make clean && make
-          ./build.sh
-      - name: Prepare artifact
-        run: |
-          mkdir -p artifact
-          cp -r aac_encoder_plugin.dvcp.bundle artifact/
+        run: ./build.sh
+      - name: Run the encoder test suite
+        run: make test-host && ./tools/run_tests.sh
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: aac_encoder_plugin-bundle
-          path: artifact/aac_encoder_plugin.dvcp.bundle
+          path: aac_encoder_plugin.dvcp.bundle
