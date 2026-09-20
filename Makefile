@@ -2,58 +2,68 @@ include .mk.defs
 
 BASEDIR = ./
 
-BUILD_DIR = .
-SUBDIRS = wrapper
+OBJDIR = build
+BINDIR = bin
+BUNDLE_DIR = aac_encoder_plugin.dvcp.bundle/Contents/Linux-x86-64
+
+TARGET = $(BINDIR)/aac_encoder_plugin.dvcp
+
+SRCS = plugin.cpp \
+       audio_encoder.cpp \
+       wrapper/host_api.cpp \
+       wrapper/plugin_api.cpp
+
+OBJS = $(SRCS:%.cpp=$(OBJDIR)/%.o)
+DEPS = $(OBJS:.o=.d)
 
 ifeq ($(OS_TYPE), Linux)
-LDFLAGS = -shared '-Wl,-rpath,$$ORIGIN' -Wl,-z,origin -lpthread  -lavcodec -lavutil
+LDFLAGS = -shared -Wl,-rpath,'$$ORIGIN' -Wl,-z,origin
 else
 LDFLAGS = -dynamiclib
 endif
 
-TARGET = $(BINDIR)/aac_encoder_plugin.dvcp
+LDLIBS = -lpthread -ldl $(FFMPEG_LIBS)
 
-OBJDIR = $(BUILD_DIR)/build
-BINDIR = $(BUILD_DIR)/bin
+# Test host: a stand-alone program that loads the plugin the same way Resolve
+# does, so the encoder can be exercised without starting Resolve.
+TEST_HOST = $(BINDIR)/test_host
 
-.PHONY: all
+.PHONY: all bundle test-host test clean ffmpeg-info
 
-HEADERS = plugin.h audio_encoder.h
-SRCS = plugin.cpp audio_encoder.cpp wrapper/host_api.cpp
-OBJS = $(SRCS:%.cpp=$(OBJDIR)/%.o)
+all: $(TARGET)
 
-CFLAGS += -I$(BASEDIR)/wrapper -I/usr/include/c++/14 -stdlib=libstdc++ -I/usr/include/c++/x86_64-redhat-linux/14
-
-all: prereq make-subdirs $(HEADERS) $(SRCS) $(OBJS) $(TARGET)
-
-prereq:
-	mkdir -p $(OBJDIR)
-	mkdir -p $(BINDIR)
-	mkdir -p $(OBJDIR)/wrapper  # Ensure wrapper directory exists
+$(TARGET): $(OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@
 
 $(OBJDIR)/%.o: %.cpp
-	$(CC) -c -o $@ $< $(CFLAGS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -MMD -MP -c -o $@ $<
 
-$(OBJDIR)/wrapper/%.o: wrapper/%.cpp
-	$(CC) -c -o $@ $< $(CFLAGS)
+# Package the plugin into the bundle layout Resolve expects.
+bundle: $(TARGET)
+	@rm -rf aac_encoder_plugin.dvcp.bundle
+	@mkdir -p $(BUNDLE_DIR)
+	cp $(TARGET) $(BUNDLE_DIR)/
+	@echo "Bundle created at $(BUNDLE_DIR)/aac_encoder_plugin.dvcp"
 
-$(TARGET):
-	$(CC) $(OBJDIR)/*.o $(LDFLAGS) -o $(TARGET)
-#	install -Dm755 $(TARGET) /opt/resolve/IOPlugins/aac_encoder_plugin.dvcp.bundle/Contents/Linux-x86-64/aac_encoder_plugin.dvcp
+test-host: $(TEST_HOST)
 
-clean: clean-subdirs
+$(TEST_HOST): tools/test_host.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -o $@ $< -ldl
+
+test: $(TARGET) $(TEST_HOST)
+	./tools/run_tests.sh
+
+ffmpeg-info:
+	@echo "libavcodec: $$(pkg-config --modversion libavcodec 2>/dev/null || echo '<not found>')"
+	@echo "libavutil:  $$(pkg-config --modversion libavutil 2>/dev/null || echo '<not found>')"
+	@echo "CXX:        $(CXX)"
+
+clean:
 	rm -rf $(OBJDIR)
 	rm -rf $(BINDIR)
+	rm -rf aac_encoder_plugin.dvcp.bundle
 
-make-subdirs:
-	@for subdir in $(SUBDIRS); do \
-	echo "Making $$subdir"; \
-	(cd $$subdir; make; cd ..) \
-	done
-
-clean-subdirs:
-	@for subdir in $(SUBDIRS); do \
-	echo "Making clean in $$subdir"; \
-	(cd $$subdir; make clean; cd ..) \
-	done
-
+-include $(DEPS)

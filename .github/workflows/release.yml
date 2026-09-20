@@ -8,16 +8,20 @@ on:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    # See build.yml: never release a binary built against FFmpeg 6.x.
+    container: debian:trixie
     steps:
-      - uses: actions/checkout@v3
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libavcodec-dev libavutil-dev libc++-dev libc++abi-dev
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates git \
+            libavcodec-dev libavutil-dev ffmpeg
+      - uses: actions/checkout@v4
       - name: Build plugin
-        run: |
-          make clean && make
-          ./build.sh
+        run: ./build.sh
+      - name: Run the encoder test suite
+        run: make test-host && ./tools/run_tests.sh
       - name: Prepare release artifact
         run: |
           mkdir -p release_bundle

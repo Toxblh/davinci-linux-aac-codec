@@ -16,7 +16,8 @@ StatusCode g_HandleGetInfo(HostPropertyCollectionRef* p_pProps)
     StatusCode err = p_pProps->SetProperty(pIOPropUUID, propTypeUInt8, pMyUUID, 16);
     if (err == errNone)
     {
-        err = p_pProps->SetProperty(pIOPropName, propTypeString, "Sample Plugin", strlen("Sample Plugin"));
+        const char* pPluginName = "AAC Encoder (FFmpeg)";
+        err = p_pProps->SetProperty(pIOPropName, propTypeString, pPluginName, strlen(pPluginName));
     }
 
     return err;
